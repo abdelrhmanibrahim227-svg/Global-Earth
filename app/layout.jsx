@@ -1,6 +1,7 @@
 
 import { Outfit } from "next/font/google";
 import { Toaster } from "react-hot-toast";
+import { Analytics } from "@vercel/analytics/next";
 import StoreProvider from "@/app/StoreProvider";
 import { LanguageProvider } from "@/app/LanguageProvider";
 import "./globals.css";
@@ -28,6 +29,7 @@ export default function RootLayout({ children }) {
                     <StoreProvider>
                         <Toaster position="top-right" />
                         {children}
+                        <Analytics />
                     </StoreProvider>
                 </LanguageProvider>
             </body>
