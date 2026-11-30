@@ -1,8 +1,14 @@
 'use client'
 
 // components/SocialButtons.jsx
-import { useState } from 'react'
+// Google / Facebook buttons are ALWAYS visible.
+// - Configured on the server: one click signs in (or creates the account automatically,
+//   pulling the name, email and photo from the provider).
+// - Not configured yet: the button shows a "Soon" badge instead of failing.
+import { useEffect, useState } from 'react'
 import { Loader2 } from 'lucide-react'
+import toast from 'react-hot-toast'
+import { useLanguage } from '@/app/LanguageProvider'
 
 const GoogleIcon = () => (
     <svg viewBox="0 0 48 48" className="h-5 w-5" aria-hidden="true">
@@ -22,37 +28,98 @@ const FacebookIcon = () => (
     </svg>
 )
 
-export default function SocialButtons({ next = '/', verb = 'Continue' }) {
+let providersPromise
+const loadProviders = () => {
+    providersPromise ??= fetch('/api/auth/providers', { cache: 'no-store' })
+        .then(res => (res.ok ? res.json() : {}))
+        .catch(() => ({}))
+    return providersPromise
+}
+
+const PROVIDERS = [
+    { id: 'google', name: 'Google', Icon: GoogleIcon },
+    { id: 'facebook', name: 'Facebook', Icon: FacebookIcon },
+]
+
+export default function SocialButtons({ next = '/', mode = 'signin' }) {
+    const { direction } = useLanguage()
+    const ar = direction === 'rtl'
+    const t = (en, a) => (ar ? a : en)
+
+    const [available, setAvailable] = useState(null)
     const [pending, setPending] = useState('')
 
-    const providers = [
-        { id: 'google', name: 'Google', Icon: GoogleIcon },
-        { id: 'facebook', name: 'Facebook', Icon: FacebookIcon },
-    ]
+    useEffect(() => {
+        let active = true
+        loadProviders().then(data => active && setAvailable(data))
+        return () => {
+            active = false
+        }
+    }, [])
+
+    if (available === null) return <div className="mb-7 h-12 animate-pulse rounded-2xl bg-slate-100" />
+
+    const label = name =>
+        mode === 'signup'
+            ? t(`Sign up with ${name}`, `التسجيل باستخدام ${name}`)
+            : t(`Continue with ${name}`, `المتابعة باستخدام ${name}`)
+
+    const baseClass =
+        'flex h-12 items-center justify-center gap-3 rounded-2xl border px-3 text-sm font-semibold shadow-sm transition'
 
     return (
         <div>
             <div className="grid gap-3 sm:grid-cols-2">
-                {providers.map(({ id, name, Icon }) => (
-                    <a
-                        key={id}
-                        href={`/api/auth/social/${id}?next=${encodeURIComponent(next)}`}
-                        onClick={() => setPending(id)}
-                        className="flex h-12 items-center justify-center gap-3 rounded-2xl border border-slate-200 bg-white text-sm font-semibold text-slate-700 shadow-sm transition hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md active:translate-y-0"
-                    >
-                        {pending === id ? (
-                            <Loader2 size={18} className="animate-spin text-slate-500" />
-                        ) : (
-                            <Icon />
-                        )}
-                        {verb} with {name}
-                    </a>
-                ))}
+                {PROVIDERS.map(({ id, name, Icon }) =>
+                    available[id] ? (
+                        <a
+                            key={id}
+                            href={`/api/auth/social/${id}?next=${encodeURIComponent(next)}`}
+                            onClick={() => setPending(id)}
+                            className={`${baseClass} border-slate-200 bg-white text-slate-700 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md active:translate-y-0`}
+                        >
+                            {pending === id ? <Loader2 size={18} className="animate-spin text-slate-500" /> : <Icon />}
+                            <span className="truncate">{label(name)}</span>
+                        </a>
+                    ) : (
+                        <button
+                            key={id}
+                            type="button"
+                            onClick={() =>
+                                toast(
+                                    t(
+                                        `${name} sign-in will be enabled soon 🚀`,
+                                        `الدخول بـ ${name} سيتم تفعيله قريباً 🚀`
+                                    )
+                                )
+                            }
+                            className={`${baseClass} border-slate-200 bg-slate-50 text-slate-400`}
+                        >
+                            <span className="opacity-50"><Icon /></span>
+                            <span className="truncate">{label(name)}</span>
+                            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-700">
+                                {t('Soon', 'قريباً')}
+                            </span>
+                        </button>
+                    )
+                )}
             </div>
+
+            <p className="mt-3 text-center text-xs text-slate-400">
+                {mode === 'signup'
+                    ? t(
+                          'One tap: we fill in your name, email and photo automatically. No new password needed.',
+                          'بضغطة واحدة: نملأ اسمك وبريدك وصورتك تلقائياً، ومن غير كلمة مرور جديدة.'
+                      )
+                    : t(
+                          'New here? One tap creates your account automatically.',
+                          'جديد هنا؟ بضغطة واحدة يتم إنشاء حسابك تلقائياً.'
+                      )}
+            </p>
 
             <div className="my-7 flex items-center gap-4 text-xs font-medium uppercase tracking-widest text-slate-400">
                 <span className="h-px flex-1 bg-slate-200" />
-                or use email
+                {t('or use email / phone', 'أو بالبريد / الهاتف')}
                 <span className="h-px flex-1 bg-slate-200" />
             </div>
         </div>

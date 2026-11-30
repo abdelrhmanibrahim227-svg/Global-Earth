@@ -10,14 +10,16 @@ datasource db {
 }
 
 model User {
-  id           String   @id
-  name         String
-  email        String   @unique
-  image        String
-  passwordHash String?
-  role         String   @default("CUSTOMER")
-  cart         Json     @default("{}")
-  createdAt    DateTime @default(now())
+  id            String   @id
+  name          String
+  email         String   @unique
+  image         String
+  passwordHash  String?
+  phone         String?  @unique
+  emailVerified Boolean  @default(false)
+  role          String   @default("CUSTOMER")
+  cart          Json     @default("{}")
+  createdAt     DateTime @default(now())
 
   Address           Address[]
   buyerOrders       Order[]            @relation("BuyerRelation")
@@ -191,4 +193,23 @@ model PushSubscription {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+}
+
+model VerificationCode {
+  id         String   @id @default(cuid())
+  identifier String
+  purpose    String
+  codeHash   String
+  expiresAt  DateTime
+  attempts   Int      @default(0)
+  createdAt  DateTime @default(now())
+
+  @@index([identifier, purpose])
+  @@index([expiresAt])
+}
+
+model RateLimit {
+  key     String   @id
+  count   Int      @default(0)
+  resetAt DateTime
 }

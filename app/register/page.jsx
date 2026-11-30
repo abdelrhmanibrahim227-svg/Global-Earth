@@ -1,6 +1,6 @@
 'use client'
 
-// app/register/page.jsx
+// app/register/page.jsx  (English + Arabic) - phone or email, email is optional
 import { Suspense, useState } from 'react'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
@@ -8,56 +8,47 @@ import toast from 'react-hot-toast'
 import { ArrowRight, Check, Loader2, Mail, MessageCircle, User } from 'lucide-react'
 import AuthShell from '@/components/AuthShell'
 import SocialButtons from '@/components/SocialButtons'
-import { PasswordInput, TextField } from '@/components/AuthFields'
+import { PasswordInput, PhoneField, TextField } from '@/components/AuthFields'
+import { useLanguage } from '@/app/LanguageProvider'
+import { authMessage } from '@/lib/authMessages'
 import { safeNext } from '@/lib/safeNext'
-
-const COUNTRIES = [
-    { code: '20', label: 'EG +20' },
-    { code: '966', label: 'SA +966' },
-    { code: '971', label: 'AE +971' },
-    { code: '965', label: 'KW +965' },
-    { code: '974', label: 'QA +974' },
-    { code: '962', label: 'JO +962' },
-    { code: '212', label: 'MA +212' },
-    { code: '44', label: 'GB +44' },
-    { code: '1', label: 'US +1' },
-]
 
 function RegisterForm() {
     const router = useRouter()
     const searchParams = useSearchParams()
+    const { direction } = useLanguage()
+    const ar = direction === 'rtl'
+    const t = (en, a) => (ar ? a : en)
+
     const next = safeNext(searchParams.get('next'))
 
     const [loading, setLoading] = useState(false)
     const [country, setCountry] = useState('20')
     const [phone, setPhone] = useState('')
-    const [whatsappOptIn, setWhatsappOptIn] = useState(true)
-    const [form, setForm] = useState({
-        name: '',
-        email: '',
-        password: '',
-        confirmPassword: '',
-    })
+    const [optIn, setOptIn] = useState(true)
+    const [form, setForm] = useState({ name: '', email: '', password: '', confirmPassword: '' })
 
     const update = e => setForm({ ...form, [e.target.name]: e.target.value })
 
-    const passwordsMatch =
-        form.confirmPassword.length > 0 && form.password === form.confirmPassword
-    const mismatch =
-        form.confirmPassword.length > 0 && form.password !== form.confirmPassword
+    const digits = phone.replace(/\D/g, '').replace(/^0+/, '')
+    const hasContact = Boolean(digits) || Boolean(form.email.trim())
+    const passwordsMatch = form.confirmPassword.length > 0 && form.password === form.confirmPassword
+    const mismatch = form.confirmPassword.length > 0 && form.password !== form.confirmPassword
 
     const handleSubmit = async e => {
         e.preventDefault()
+        if (loading) return
 
-        if (form.password !== form.confirmPassword) {
-            toast.error('Passwords do not match')
+        if (!hasContact) {
+            toast.error(authMessage('CONTACT_REQUIRED', ar))
             return
         }
-
-        // Build full international number (digits only), e.g. 01012345678 -> 201012345678
-        const digits = phone.replace(/\D/g, '').replace(/^0+/, '')
+        if (form.password !== form.confirmPassword) {
+            toast.error(t('Passwords do not match', 'كلمتا المرور غير متطابقتين'))
+            return
+        }
         if (digits && (digits.length < 6 || digits.length > 12)) {
-            toast.error('Please enter a valid phone number')
+            toast.error(t('Please enter a valid phone number', 'من فضلك أدخل رقم هاتف صحيح'))
             return
         }
 
@@ -72,22 +63,25 @@ function RegisterForm() {
                     email: form.email,
                     password: form.password,
                     phone: digits ? `${country}${digits}` : '',
-                    whatsappOptIn: Boolean(digits) && whatsappOptIn,
+                    whatsappOptIn: Boolean(digits) && optIn,
                 }),
             })
-            const result = await response.json()
+            const result = await response.json().catch(() => ({}))
 
-            if (!response.ok) throw new Error(result.message || 'Registration failed')
+            if (!response.ok) throw new Error(authMessage(result, ar))
 
             const sent = []
-            if (result.welcome?.email) sent.push('email')
-            if (result.welcome?.whatsapp) sent.push('WhatsApp')
+            if (result.welcome?.email) sent.push(t('email', 'البريد'))
+            if (result.welcome?.phone) sent.push(t('your phone', 'هاتفك'))
 
             toast.success(
                 sent.length
-                    ? `Welcome to GLOBAL EARTH! We sent you a welcome message on ${sent.join(' and ')}.`
-                    : 'Welcome to GLOBAL EARTH! Your account is ready.',
-                { duration: 5000 }
+                    ? t(
+                          `Welcome to GLOBAL EARTH! We sent you a welcome message by ${sent.join(' and ')}.`,
+                          `أهلاً بك في GLOBAL EARTH! أرسلنا لك رسالة ترحيب على ${sent.join(' و')}.`
+                      )
+                    : t('Welcome to GLOBAL EARTH! Your account is ready.', 'أهلاً بك في GLOBAL EARTH! حسابك جاهز.'),
+                { duration: 6000 }
             )
 
             router.push(next)
@@ -99,27 +93,29 @@ function RegisterForm() {
         }
     }
 
+    const query = next !== '/' ? `?next=${encodeURIComponent(next)}` : ''
+
     return (
         <AuthShell
-            title="Create your account"
-            subtitle="Join the GLOBAL EARTH VIP team and shop smarter."
+            title={t('Create your account', 'أنشئ حسابك')}
+            subtitle={t(
+                'Use your phone number or email. You only need one.',
+                'استخدم رقم هاتفك أو بريدك الإلكتروني. يكفي واحد منهما.'
+            )}
             footer={
                 <>
-                    Already have an account?{' '}
-                    <Link
-                        href={`/login${next !== '/' ? `?next=${encodeURIComponent(next)}` : ''}`}
-                        className="font-semibold text-cyan-600 hover:underline"
-                    >
-                        Sign in
+                    {t('Already have an account?', 'لديك حساب بالفعل؟')}{' '}
+                    <Link href={`/login${query}`} className="font-semibold text-cyan-600 hover:underline">
+                        {t('Sign in', 'سجّل الدخول')}
                     </Link>
                 </>
             }
         >
-            <SocialButtons next={next} verb="Sign up" />
+            <SocialButtons next={next} mode="signup" />
 
             <form onSubmit={handleSubmit} className="space-y-5">
                 <TextField
-                    label="Full name"
+                    label={t('Full name', 'الاسم بالكامل')}
                     icon={User}
                     required
                     name="name"
@@ -127,98 +123,70 @@ function RegisterForm() {
                     maxLength={100}
                     value={form.name}
                     onChange={update}
-                    placeholder="Your full name"
+                    placeholder={t('Your full name', 'اسمك بالكامل')}
                 />
 
+                <PhoneField
+                    label={t('Phone number', 'رقم الهاتف')}
+                    country={country}
+                    onCountry={setCountry}
+                    phone={phone}
+                    onPhone={setPhone}
+                />
+
+                {digits && (
+                    <label className="-mt-2 flex cursor-pointer items-start gap-3 rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+                        <input
+                            type="checkbox"
+                            checked={optIn}
+                            onChange={e => setOptIn(e.target.checked)}
+                            className="mt-0.5 h-4 w-4 accent-emerald-600"
+                        />
+                        <span className="flex items-start gap-2">
+                            <MessageCircle size={16} className="mt-0.5 shrink-0" />
+                            {t('Send my welcome message to this number', 'أرسل لي رسالة الترحيب على هذا الرقم')}
+                        </span>
+                    </label>
+                )}
+
                 <TextField
-                    label="Email address"
+                    label={`${t('Email address', 'البريد الإلكتروني')} (${t('optional if you added a phone', 'اختياري إذا أضفت رقم هاتف')})`}
                     icon={Mail}
-                    required
                     type="email"
                     name="email"
+                    dir="ltr"
                     autoComplete="email"
                     value={form.email}
                     onChange={update}
                     placeholder="name@example.com"
                 />
 
-                {/* Phone */}
-                <div>
-                    <label
-                        htmlFor="phone"
-                        className="mb-2 block text-sm font-semibold text-slate-700"
-                    >
-                        WhatsApp number{' '}
-                        <span className="font-normal text-slate-400">(optional)</span>
-                    </label>
-                    <div className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-2 transition focus-within:border-cyan-500 focus-within:ring-4 focus-within:ring-cyan-100">
-                        <select
-                            aria-label="Country code"
-                            value={country}
-                            onChange={e => setCountry(e.target.value)}
-                            className="rounded-xl bg-slate-100 px-2 py-2.5 text-sm font-medium text-slate-700 outline-none"
-                        >
-                            {COUNTRIES.map(c => (
-                                <option key={c.code} value={c.code}>
-                                    {c.label}
-                                </option>
-                            ))}
-                        </select>
-                        <input
-                            id="phone"
-                            type="tel"
-                            inputMode="tel"
-                            autoComplete="tel-national"
-                            value={phone}
-                            onChange={e => setPhone(e.target.value)}
-                            placeholder="1012345678"
-                            className="min-w-0 flex-1 bg-transparent py-3.5 text-[15px] outline-none placeholder:text-slate-400"
-                        />
-                    </div>
-
-                    {phone.trim() && (
-                        <label className="mt-3 flex cursor-pointer items-start gap-3 rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
-                            <input
-                                type="checkbox"
-                                checked={whatsappOptIn}
-                                onChange={e => setWhatsappOptIn(e.target.checked)}
-                                className="mt-0.5 h-4 w-4 accent-emerald-600"
-                            />
-                            <span className="flex items-start gap-2">
-                                <MessageCircle size={16} className="mt-0.5 shrink-0" />
-                                Send my welcome message on WhatsApp
-                            </span>
-                        </label>
-                    )}
-                </div>
-
                 <PasswordInput
-                    label="Password"
+                    label={t('Password', 'كلمة المرور')}
                     required
                     name="password"
                     minLength={8}
-                    maxLength={72}
                     autoComplete="new-password"
                     showStrength
                     value={form.password}
                     onChange={update}
-                    placeholder="At least 8 characters"
+                    placeholder={t('At least 8 characters', '8 أحرف على الأقل')}
                 />
 
                 <div>
                     <PasswordInput
-                        label="Confirm password"
+                        label={t('Confirm password', 'تأكيد كلمة المرور')}
                         required
                         name="confirmPassword"
                         autoComplete="new-password"
                         value={form.confirmPassword}
                         onChange={update}
-                        placeholder="Repeat your password"
-                        error={mismatch ? 'Passwords do not match' : ''}
+                        placeholder={t('Repeat your password', 'أعد كتابة كلمة المرور')}
+                        error={mismatch ? t('Passwords do not match', 'كلمتا المرور غير متطابقتين') : ''}
                     />
                     {passwordsMatch && (
                         <p className="mt-1.5 flex items-center gap-1.5 text-xs text-emerald-600">
-                            <Check size={14} /> Passwords match
+                            <Check size={14} /> {t('Passwords match', 'كلمتا المرور متطابقتان')}
                         </p>
                     )}
                 </div>
@@ -229,15 +197,12 @@ function RegisterForm() {
                 >
                     {loading ? (
                         <>
-                            <Loader2 size={18} className="animate-spin" /> Creating account...
+                            <Loader2 size={18} className="animate-spin" /> {t('Creating account...', 'جاري إنشاء الحساب...')}
                         </>
                     ) : (
                         <>
-                            Create account
-                            <ArrowRight
-                                size={18}
-                                className="transition-transform group-hover:translate-x-1"
-                            />
+                            {t('Create account', 'إنشاء الحساب')}
+                            <ArrowRight size={18} className="transition-transform group-hover:translate-x-1 rtl:-scale-x-100 rtl:group-hover:-translate-x-1" />
                         </>
                     )}
                 </button>

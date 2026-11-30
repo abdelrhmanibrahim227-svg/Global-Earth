@@ -43,17 +43,17 @@ export async function GET(request, { params }) {
         if (!profile.email) return fail("no_email");
         if (!profile.verified) return fail("email_not_verified");
 
-        const { user, isNew } = await findOrCreateSocialUser(profile);
+        const result = await findOrCreateSocialUser(profile);
+        if (result.blocked) return fail("use_password");
 
-        await createSession(user.id);
+        await createSession(result.user.id);
 
-        if (isNew) {
-            await sendWelcomeEmail({ name: user.name, email: user.email });
+        if (result.isNew) {
+            await sendWelcomeEmail({ name: result.user.name, email: result.user.email });
         }
 
         const next = safeNext(request.cookies.get("oauth_next")?.value);
         return finish(`${origin}${next}`);
-
     } catch (error) {
         console.error(`${providerName} OAuth error:`, error);
         return fail("oauth_failed");

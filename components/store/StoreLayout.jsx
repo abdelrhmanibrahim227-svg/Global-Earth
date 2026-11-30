@@ -1,122 +1,166 @@
-
 'use client'
 
-import { useEffect, useState } from "react"
-import Loading from "../Loading"
-import Link from "next/link"
-import { ArrowRightIcon, BellRing, CheckCircle } from "lucide-react"
-import SellerNavbar from "./StoreNavbar"
-import SellerSidebar from "./StoreSidebar"
+// components/store/StoreLayout.jsx
+import { useEffect, useState } from 'react'
+import Image from 'next/image'
+import Link from 'next/link'
+import { useRouter, usePathname } from 'next/navigation'
+import { ArrowRightIcon, BellRing, Lock, X } from 'lucide-react'
+import toast from 'react-hot-toast'
+import StoreNavbar from './StoreNavbar'
+import StoreSidebar from './StoreSidebar'
 
 function urlBase64ToUint8Array(base64String) {
-    const padding = "=".repeat((4 - base64String.length % 4) % 4)
-    const base64 = (base64String + padding)
-        .replace(/-/g, "+")
-        .replace(/_/g, "/")
-
+    const padding = '='.repeat((4 - (base64String.length % 4)) % 4)
+    const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/')
     const rawData = window.atob(base64)
     return Uint8Array.from(rawData, char => char.charCodeAt(0))
 }
 
 const StoreLayout = ({ children }) => {
+    const router = useRouter()
+    const pathname = usePathname()
+
     const [isSeller, setIsSeller] = useState(false)
     const [loading, setLoading] = useState(true)
     const [storeInfo, setStoreInfo] = useState(null)
+    const [user, setUser] = useState(null)
+    const [loggingOut, setLoggingOut] = useState(false)
 
+    const [collapsed, setCollapsed] = useState(false)
+    const [mobileOpen, setMobileOpen] = useState(false)
+
+    const [pushSupported, setPushSupported] = useState(false)
     const [pushLoading, setPushLoading] = useState(false)
     const [pushEnabled, setPushEnabled] = useState(false)
-    const [pushMessage, setPushMessage] = useState("")
+    const [pushMessage, setPushMessage] = useState('')
+    const [bannerDismissed, setBannerDismissed] = useState(true)
 
+    // Remember UI preferences
     useEffect(() => {
-        const fetchStore = async () => {
-            try {
-                const response = await fetch("/api/store", {
-                    cache: "no-store",
-                })
-                const data = await response.json()
+        try {
+            setCollapsed(localStorage.getItem('ge-store-collapsed') === '1')
+            setBannerDismissed(localStorage.getItem('ge-push-dismissed') === '1')
+        } catch {}
+    }, [])
 
-                if (!response.ok || !data.store) {
+    const toggleCollapse = () => {
+        setCollapsed(value => {
+            try {
+                localStorage.setItem('ge-store-collapsed', value ? '0' : '1')
+            } catch {}
+            return !value
+        })
+    }
+
+    const dismissBanner = () => {
+        setBannerDismissed(true)
+        try {
+            localStorage.setItem('ge-push-dismissed', '1')
+        } catch {}
+    }
+
+    // Close the mobile drawer after navigation or Escape
+    useEffect(() => setMobileOpen(false), [pathname])
+    useEffect(() => {
+        const onKey = e => e.key === 'Escape' && setMobileOpen(false)
+        window.addEventListener('keydown', onKey)
+        return () => window.removeEventListener('keydown', onKey)
+    }, [])
+
+    // Store + owner
+    useEffect(() => {
+        const controller = new AbortController()
+
+        const load = async () => {
+            try {
+                const [storeResponse, meResponse] = await Promise.all([
+                    fetch('/api/store', { cache: 'no-store', signal: controller.signal }),
+                    fetch('/api/auth/me', { cache: 'no-store', signal: controller.signal }).catch(() => null),
+                ])
+
+                const data = await storeResponse.json()
+
+                if (!storeResponse.ok || !data.store) {
                     setIsSeller(false)
                     return
                 }
 
                 setStoreInfo(data.store)
                 setIsSeller(true)
+
+                if (meResponse?.ok) {
+                    const me = await meResponse.json()
+                    setUser(me.user || null)
+                }
             } catch (error) {
-                console.error("STORE LAYOUT ERROR:", error)
+                if (error.name === 'AbortError') return
+                console.error('STORE LAYOUT ERROR:', error)
                 setIsSeller(false)
             } finally {
-                setLoading(false)
+                if (!controller.signal.aborted) setLoading(false)
             }
         }
 
-        fetchStore()
+        load()
+        return () => controller.abort()
     }, [])
 
+    // Push subscription state
     useEffect(() => {
-        const checkSubscription = async () => {
-            if (!("serviceWorker" in navigator) || !("PushManager" in window)) return
+        const supported = 'serviceWorker' in navigator && 'PushManager' in window
+        setPushSupported(supported)
+        if (!supported) return
 
+        const check = async () => {
             try {
-                const registration = await navigator.serviceWorker.getRegistration("/")
+                const registration = await navigator.serviceWorker.getRegistration('/')
                 if (!registration) return
-
                 const subscription = await registration.pushManager.getSubscription()
                 setPushEnabled(!!subscription)
             } catch (error) {
-                console.error("PUSH CHECK ERROR:", error)
+                console.error('PUSH CHECK ERROR:', error)
             }
         }
 
-        checkSubscription()
+        check()
     }, [])
 
     const enableNotifications = async () => {
         setPushLoading(true)
-        setPushMessage("")
+        setPushMessage('')
 
         try {
-            if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
-                throw new Error("المتصفح لا يدعم إشعارات الويب")
+            if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+                throw new Error('المتصفح لا يدعم إشعارات الويب')
             }
-
-            if (!("Notification" in window)) {
-                throw new Error("خدمة الإشعارات غير متاحة في هذا المتصفح")
+            if (!('Notification' in window)) {
+                throw new Error('خدمة الإشعارات غير متاحة في هذا المتصفح')
             }
-
             if (!window.isSecureContext) {
-                throw new Error("افتح الموقع من رابط HTTPS لتفعيل الإشعارات")
+                throw new Error('افتح الموقع من رابط HTTPS لتفعيل الإشعارات')
             }
 
             const publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY
-
             if (!publicKey) {
-                throw new Error("مفتاح الإشعارات العام غير موجود في إعدادات الموقع")
+                throw new Error('مفتاح الإشعارات العام غير موجود في إعدادات الموقع')
             }
 
-            // افحص الصلاحية الحالية قبل طلبها مرة أخرى
             let permission = Notification.permission
-
-            console.log("CURRENT NOTIFICATION PERMISSION:", permission)
-
-            if (permission !== "granted" && permission !== "denied") {
+            if (permission !== 'granted' && permission !== 'denied') {
                 permission = await Notification.requestPermission()
             }
 
-            if (permission !== "granted") {
+            if (permission !== 'granted') {
                 throw new Error(
                     `صلاحية الإشعارات الحالية: ${permission}. اسمح للموقع بالإشعارات من إعدادات المتصفح ثم أعد المحاولة.`
                 )
             }
 
-            const registration = await navigator.serviceWorker.register("/sw.js", {
-                scope: "/",
-            })
-
+            const registration = await navigator.serviceWorker.register('/sw.js', { scope: '/' })
             await navigator.serviceWorker.ready
 
             let subscription = await registration.pushManager.getSubscription()
-
             if (!subscription) {
                 subscription = await registration.pushManager.subscribe({
                     userVisibleOnly: true,
@@ -124,12 +168,10 @@ const StoreLayout = ({ children }) => {
                 })
             }
 
-            const response = await fetch("/api/push/subscribe", {
-                method: "POST",
-                credentials: "same-origin",
-                headers: {
-                    "Content-Type": "application/json",
-                },
+            const response = await fetch('/api/push/subscribe', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(subscription),
             })
 
@@ -139,93 +181,148 @@ const StoreLayout = ({ children }) => {
             try {
                 data = JSON.parse(responseText)
             } catch {
-                console.error("PUSH SUBSCRIBE NON-JSON RESPONSE:", responseText)
-                throw new Error("الخادم أعاد استجابة غير متوقعة أثناء حفظ اشتراك الجهاز")
+                console.error('PUSH SUBSCRIBE NON-JSON RESPONSE:', responseText)
+                throw new Error('الخادم أعاد استجابة غير متوقعة أثناء حفظ اشتراك الجهاز')
             }
 
-            if (!response.ok) {
-                throw new Error(data.message || "فشل حفظ اشتراك الجهاز")
-            }
+            if (!response.ok) throw new Error(data.message || 'فشل حفظ اشتراك الجهاز')
 
             setPushEnabled(true)
-            setPushMessage("تم تفعيل إشعارات الطلبات على هذا الجهاز بنجاح")
+            setPushMessage('تم تفعيل إشعارات الطلبات على هذا الجهاز بنجاح')
+            toast.success('تم تفعيل إشعارات الطلبات')
         } catch (error) {
-            console.error("ENABLE PUSH ERROR:", error)
-            setPushMessage(error.message || "حدث خطأ أثناء تفعيل الإشعارات")
+            console.error('ENABLE PUSH ERROR:', error)
+            setPushMessage(error.message || 'حدث خطأ أثناء تفعيل الإشعارات')
         } finally {
             setPushLoading(false)
         }
     }
 
-    if (loading) return <Loading />
+    const handleLogout = async () => {
+        if (loggingOut) return
+        setLoggingOut(true)
 
-    return isSeller ? (
-        <div className="flex flex-col h-screen">
-            <SellerNavbar storeInfo={storeInfo} />
+        try {
+            const response = await fetch('/api/auth/logout', { method: 'POST' })
+            if (!response.ok) throw new Error('تعذر تسجيل الخروج')
+            toast.success('تم تسجيل الخروج')
+            router.push('/')
+            router.refresh()
+        } catch (error) {
+            toast.error(error.message || 'تعذر تسجيل الخروج')
+        } finally {
+            setLoggingOut(false)
+        }
+    }
 
-            <div className="flex flex-1 items-start h-full overflow-y-scroll no-scrollbar">
-                <SellerSidebar storeInfo={storeInfo} />
-
-                <div className="flex-1 h-full p-5 lg:pl-12 lg:pt-12 overflow-y-scroll">
-                    <div className="mb-6 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-                        <div className="flex flex-wrap items-center justify-between gap-3">
-                            <div>
-                                <h3 className="font-semibold text-slate-800">
-                                    إشعارات الطلبات
-                                </h3>
-                                <p className="mt-1 text-sm text-slate-500">
-                                    استقبل إشعارًا على هذا الجهاز عند وصول طلب جديد.
-                                </p>
-                            </div>
-
-                            <button
-                                onClick={enableNotifications}
-                                disabled={pushLoading || pushEnabled}
-                                className={`flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold text-white transition ${
-                                    pushEnabled
-                                        ? "bg-green-600"
-                                        : "bg-slate-800 hover:bg-slate-700"
-                                } disabled:cursor-not-allowed disabled:opacity-80`}
-                            >
-                                {pushLoading ? (
-                                    <span>جاري التفعيل...</span>
-                                ) : pushEnabled ? (
-                                    <>
-                                        <CheckCircle size={18} />
-                                        الإشعارات مفعلة
-                                    </>
-                                ) : (
-                                    <>
-                                        <BellRing size={18} />
-                                        تفعيل الإشعارات
-                                    </>
-                                )}
-                            </button>
-                        </div>
-
-                        {pushMessage && (
-                            <p className="mt-3 text-sm text-slate-600">
-                                {pushMessage}
-                            </p>
-                        )}
-                    </div>
-
-                    {children}
+    if (loading) {
+        return (
+            <div className="flex min-h-screen flex-col items-center justify-center gap-5 bg-[#030a12]">
+                <Image src="/logo-global-earth.png" alt="GLOBAL EARTH" width={88} height={88} priority className="animate-pulse rounded-2xl" />
+                <div className="h-1 w-40 overflow-hidden rounded-full bg-white/10">
+                    <div className="h-full w-1/2 animate-pulse rounded-full bg-cyan-400" />
                 </div>
             </div>
-        </div>
-    ) : (
-        <div className="min-h-screen flex flex-col items-center justify-center text-center px-6">
-            <h1 className="text-2xl sm:text-4xl font-semibold text-slate-400">
-                You are not authorized to access this page
-            </h1>
+        )
+    }
 
-            <Link
-                href="/"
-                className="bg-slate-700 text-white flex items-center gap-2 mt-8 p-2 px-6 max-sm:text-sm rounded-full"
-            >
-                Go to home <ArrowRightIcon size={18} />
-            </Link>
+    if (!isSeller) {
+        return (
+            <div className="flex min-h-screen flex-col items-center justify-center bg-slate-50 px-6 text-center">
+                <span className="flex h-20 w-20 items-center justify-center rounded-full bg-slate-200 text-slate-500">
+                    <Lock size={34} />
+                </span>
+                <h1 className="mt-6 text-2xl font-extrabold text-slate-800 sm:text-4xl">
+                    ليس لديك صلاحية الوصول إلى هذه الصفحة
+                </h1>
+                <p className="mt-3 max-w-md text-slate-500">
+                    هذه المنطقة مخصصة لأصحاب المتاجر. سجّل الدخول بحساب البائع أو عد للصفحة الرئيسية.
+                </p>
+
+                <div className="mt-8 flex flex-wrap justify-center gap-3">
+                    <Link
+                        href="/login?next=/store"
+                        className="rounded-full bg-cyan-400 px-8 py-3 text-sm font-bold text-slate-950 transition hover:bg-cyan-300"
+                    >
+                        تسجيل الدخول
+                    </Link>
+                    <Link
+                        href="/"
+                        className="flex items-center gap-2 rounded-full bg-[#030a12] px-8 py-3 text-sm font-bold text-white transition hover:bg-slate-800"
+                    >
+                        الصفحة الرئيسية <ArrowRightIcon size={17} className="rotate-180" />
+                    </Link>
+                </div>
+            </div>
+        )
+    }
+
+    return (
+        <div dir="rtl" className="flex h-screen flex-col bg-slate-50">
+            <StoreNavbar
+                storeInfo={storeInfo}
+                onMenu={() => setMobileOpen(true)}
+                push={{
+                    enabled: pushEnabled,
+                    loading: pushLoading,
+                    message: pushMessage,
+                    onEnable: enableNotifications,
+                }}
+            />
+
+            <div className="flex min-h-0 flex-1">
+                <StoreSidebar
+                    storeInfo={storeInfo}
+                    user={user}
+                    collapsed={collapsed}
+                    onToggleCollapse={toggleCollapse}
+                    mobileOpen={mobileOpen}
+                    onCloseMobile={() => setMobileOpen(false)}
+                    onLogout={handleLogout}
+                    loggingOut={loggingOut}
+                />
+
+                <main className="min-w-0 flex-1 overflow-y-auto p-4 sm:p-6 lg:p-10">
+                    {pushSupported && !pushEnabled && !bannerDismissed && (
+                        <div className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-cyan-200 bg-gradient-to-l from-cyan-50 to-white p-5 shadow-sm">
+                            <div className="flex items-center gap-4">
+                                <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-cyan-400/20 text-cyan-700">
+                                    <BellRing size={22} />
+                                </span>
+                                <div>
+                                    <h3 className="font-extrabold text-slate-900">لا تفوّت أي طلب</h3>
+                                    <p className="mt-0.5 text-sm text-slate-500">
+                                        فعّل الإشعارات لتصلك رسالة على هذا الجهاز عند وصول طلب جديد.
+                                    </p>
+                                    {pushMessage && <p className="mt-2 text-sm text-rose-600">{pushMessage}</p>}
+                                </div>
+                            </div>
+
+                            <div className="flex items-center gap-2">
+                                <button
+                                    type="button"
+                                    onClick={enableNotifications}
+                                    disabled={pushLoading}
+                                    className="flex items-center gap-2 rounded-full bg-[#030a12] px-6 py-3 text-sm font-bold text-white transition hover:bg-slate-800 disabled:opacity-60"
+                                >
+                                    <BellRing size={17} />
+                                    {pushLoading ? 'جاري التفعيل...' : 'تفعيل الإشعارات'}
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={dismissBanner}
+                                    aria-label="إخفاء"
+                                    className="rounded-full p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                                >
+                                    <X size={18} />
+                                </button>
+                            </div>
+                        </div>
+                    )}
+
+                    {children}
+                </main>
+            </div>
         </div>
     )
 }
