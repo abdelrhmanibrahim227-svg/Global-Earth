@@ -59,7 +59,7 @@ export async function POST(request) {
             data: {
                 passwordHash,
                 // Receiving a code by email proves the email belongs to this person
-                ...(identifier.type === "email" ? { emailVerified: new Date() } : {}),
+                ...(identifier.type === "email" ? { emailVerified: true } : {}),
             },
         });
 
